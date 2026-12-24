@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rust:
+    name: Rust (check + test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Check (core + cli)
+        run: cargo check -p peercode-core -p peercode-cli
+      - name: Tests
+        run: cargo test -p peercode-core
+      - name: Clippy
+        run: cargo clippy -p peercode-core -p peercode-cli -- -D warnings || true
+
+  frontend:
+    name: Frontend (build + check)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: crates/peercode-desktop/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        run: npm ci
+      - name: Build
+        run: npm run build
+      - name: Svelte check
+        run: npm run check
+
+  desktop:
+    name: Desktop (Tauri)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Tauri system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev \
+            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Check desktop
+        run: cargo check -p peercode-desktop
