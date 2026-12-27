@@ -55,7 +55,9 @@ pub fn register(
     let svc = ServiceInfo::new(MDNS_SERVICE_TYPE, &instance, &host, (), port, Some(props))
         .map_err(|e| CoreError::Mdns(e.to_string()))?
         .enable_addr_auto();
-    daemon.register(svc).map_err(|e| CoreError::Mdns(e.to_string()))?;
+    daemon
+        .register(svc)
+        .map_err(|e| CoreError::Mdns(e.to_string()))?;
     Ok(daemon)
 }
 
@@ -158,8 +160,7 @@ mod tests {
             &"cd".repeat(16),
             &"ef".repeat(32),
         );
-        let (payload, ip) =
-            crate::protocol::FullInvitePayload::from_qr_url(&url).expect("parsing");
+        let (payload, ip) = crate::protocol::FullInvitePayload::from_qr_url(&url).expect("parsing");
         assert_eq!(payload.port, 7777);
         assert_eq!(ip.map(|i| i.to_string()).as_deref(), Some("192.168.1.10"));
     }

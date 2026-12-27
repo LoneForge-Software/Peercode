@@ -55,13 +55,9 @@ impl VSCodeServer {
                 };
             }
         };
-        let port = listener
-            .local_addr()
-            .map(|a| a.port())
-            .unwrap_or(0);
+        let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
         let app = axum::Router::new().fallback_service(
-            tower_http::services::ServeDir::new(&assets_dir)
-                .append_index_html_on_directories(true),
+            tower_http::services::ServeDir::new(&assets_dir).append_index_html_on_directories(true),
         );
         tokio::spawn(async move {
             if let Err(e) = axum::serve(listener, app).await {

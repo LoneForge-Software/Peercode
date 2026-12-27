@@ -27,8 +27,8 @@ use sha2::{Digest, Sha256};
 use yrs::updates::decoder::Decode;
 use yrs::updates::encoder::Encode;
 use yrs::{
-    GetString, In, Map, MapPrelim, MapRef, Origin, ReadTxn, StateVector, Text, TextPrelim,
-    TextRef, Transact, Update,
+    GetString, In, Map, MapPrelim, MapRef, Origin, ReadTxn, StateVector, Text, TextPrelim, TextRef,
+    Transact, Update,
 };
 
 use crate::error::{CoreError, Result};
@@ -69,8 +69,8 @@ impl ProjectDoc {
         let doc = Doc_::new();
         {
             let mut txn = doc.transact_mut();
-            let update = Update::decode_v1(state)
-                .map_err(|e| CoreError::Yrs(format!("decode: {e}")))?;
+            let update =
+                Update::decode_v1(state).map_err(|e| CoreError::Yrs(format!("decode: {e}")))?;
             txn.apply_update(update)
                 .map_err(|e| CoreError::Yrs(format!("apply: {e}")))?;
         }
@@ -85,8 +85,8 @@ impl ProjectDoc {
     /// Applies a binary (v1) Yjs update to the document.
     pub fn apply_update(&self, update: &[u8]) -> Result<()> {
         let mut txn = self.doc.transact_mut();
-        let update = Update::decode_v1(update)
-            .map_err(|e| CoreError::Yrs(format!("decode: {e}")))?;
+        let update =
+            Update::decode_v1(update).map_err(|e| CoreError::Yrs(format!("decode: {e}")))?;
         txn.apply_update(update)
             .map_err(|e| CoreError::Yrs(format!("apply: {e}")))?;
         Ok(())
@@ -248,9 +248,11 @@ impl CrdtBridge {
         let sink = update_tx.clone();
         // Any transaction that modifies the doc produces a v1-encoded update
         // in the channel, for IPC/gossip propagation.
-        let _ = project.doc().observe_update_v1("bridge", move |_txn, event| {
-            let _ = sink.send(event.update.clone());
-        });
+        let _ = project
+            .doc()
+            .observe_update_v1("bridge", move |_txn, event| {
+                let _ = sink.send(event.update.clone());
+            });
         let _keep_alive = update_tx;
         let mut bridge = Self {
             project,
@@ -435,13 +437,11 @@ impl CrdtBridge {
     /// Starts the notify watcher on the project root (recursive).
     pub fn start_watcher(&mut self) -> Result<()> {
         let (tx, rx) = mpsc::channel();
-        let mut watcher = notify::recommended_watcher(
-            move |res: notify::Result<notify::Event>| {
-                if let Ok(event) = res {
-                    let _ = tx.send(event);
-                }
-            },
-        )
+        let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+            if let Ok(event) = res {
+                let _ = tx.send(event);
+            }
+        })
         .map_err(|e| CoreError::Internal(format!("watcher: {e}")))?;
         watcher
             .watch(&self.root_path, RecursiveMode::Recursive)
@@ -728,7 +728,9 @@ mod tests {
     #[test]
     fn rename_keeps_uuid_and_disk_file() {
         let (_dir, mut bridge) = temp_project();
-        let id = bridge.create_file("old.txt", Path::new("old.txt"), 0).unwrap();
+        let id = bridge
+            .create_file("old.txt", Path::new("old.txt"), 0)
+            .unwrap();
         bridge.rename_file_disk(&id, "new.txt", 1).unwrap();
         assert!(bridge.root_path().join("new.txt").exists());
         assert!(!bridge.root_path().join("old.txt").exists());
@@ -740,7 +742,9 @@ mod tests {
     #[test]
     fn delete_removes_crdt_and_disk() {
         let (_dir, mut bridge) = temp_project();
-        let id = bridge.create_file("trash.txt", Path::new("trash.txt"), 0).unwrap();
+        let id = bridge
+            .create_file("trash.txt", Path::new("trash.txt"), 0)
+            .unwrap();
         assert!(bridge.root_path().join("trash.txt").exists());
         bridge.delete_file_disk(&id).unwrap();
         assert!(!bridge.root_path().join("trash.txt").exists());
@@ -750,9 +754,7 @@ mod tests {
     #[test]
     fn drain_updates_yields_local_updates() {
         let (_dir, mut bridge) = temp_project();
-        bridge
-            .create_file("u.txt", Path::new("u.txt"), 0)
-            .unwrap();
+        bridge.create_file("u.txt", Path::new("u.txt"), 0).unwrap();
         let text = bridge.project().text_of("u").unwrap_or_else(|_| {
             let id = bridge.project().list_files()[0].0.clone();
             bridge.project().text_of(&id).unwrap()

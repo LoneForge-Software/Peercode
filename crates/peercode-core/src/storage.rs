@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{CoreError, Result};
 use crate::protocol::NodeIdBytes;
 use crate::session::PeerState;
-use crate::{SNAPSHOT_MAGIC};
+use crate::SNAPSHOT_MAGIC;
 
 /// Exact schema of spec §4.2.
 const SCHEMA: &str = "
@@ -180,7 +180,14 @@ impl Storage {
             },
         );
         let Ok((
-            id, name, room, created_at, last_active_at, is_host, host_node_id, invite_code,
+            id,
+            name,
+            room,
+            created_at,
+            last_active_at,
+            is_host,
+            host_node_id,
+            invite_code,
             _secret,
         )) = row
         else {
@@ -191,9 +198,11 @@ impl Storage {
         let mut secret = [0u8; 32];
         let raw = self
             .conn
-            .query_row("SELECT secret FROM sessions WHERE id = ?1", params![id], |r| {
-                r.get::<_, Vec<u8>>(0)
-            })
+            .query_row(
+                "SELECT secret FROM sessions WHERE id = ?1",
+                params![id],
+                |r| r.get::<_, Vec<u8>>(0),
+            )
             .unwrap_or_default();
         secret[..raw.len().min(32)].copy_from_slice(&raw[..raw.len().min(32)]);
         Ok(Some(crate::session::Session {
@@ -238,7 +247,15 @@ impl Storage {
             },
         );
         let Ok((
-            id, name, room, created_at, last_active_at, is_host, host_node_id, invite_code, secret_raw,
+            id,
+            name,
+            room,
+            created_at,
+            last_active_at,
+            is_host,
+            host_node_id,
+            invite_code,
+            secret_raw,
         )) = row
         else {
             return Ok(None);
@@ -289,7 +306,14 @@ impl Storage {
              ON CONFLICT(id) DO UPDATE SET
                 session_id = ?2, name = ?3, root_path = ?4,
                 yjs_state = ?5, updated_at = ?6",
-            params![id, session_id, name, root_path, yjs_state, updated_at as i64],
+            params![
+                id,
+                session_id,
+                name,
+                root_path,
+                yjs_state,
+                updated_at as i64
+            ],
         )?;
         Ok(())
     }
@@ -392,10 +416,7 @@ impl Storage {
                 Ok(ChatMessage {
                     id: row.get(0)?,
                     session_id: row.get(1)?,
-                    sender_node_id: row
-                        .get::<_, Vec<u8>>(2)?
-                        .try_into()
-                        .unwrap_or([0u8; 32]),
+                    sender_node_id: row.get::<_, Vec<u8>>(2)?.try_into().unwrap_or([0u8; 32]),
                     sender_name: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
                     content: row.get(4)?,
                     sent_at: row.get::<_, i64>(5)? as u64,
@@ -437,8 +458,8 @@ pub fn export_snapshot(
     buf.extend_from_slice(room_id);
     buf.extend_from_slice(&(yjs_state.len() as u32).to_le_bytes());
     buf.extend_from_slice(yjs_state);
-    let manifest_json = serde_json::to_vec(manifest)
-        .map_err(|e| CoreError::Internal(format!("manifest: {e}")))?;
+    let manifest_json =
+        serde_json::to_vec(manifest).map_err(|e| CoreError::Internal(format!("manifest: {e}")))?;
     buf.extend_from_slice(&(manifest_json.len() as u32).to_le_bytes());
     buf.extend_from_slice(&manifest_json);
     let checksum = crate::crdt_bridge::sha256(&buf);
@@ -484,14 +505,14 @@ pub fn import_snapshot(path: &Path) -> Result<([u8; 16], Vec<u8>, SnapshotManife
     }
     let yjs_state = body[cursor..cursor + state_len].to_vec();
     cursor += state_len;
-    let manifest_len =
-        u32::from_le_bytes(body[cursor..cursor + 4].try_into().unwrap()) as usize;
+    let manifest_len = u32::from_le_bytes(body[cursor..cursor + 4].try_into().unwrap()) as usize;
     cursor += 4;
     if cursor + manifest_len > body.len() {
         return Err(CoreError::InvalidSnapshot("truncated manifest".into()));
     }
-    let manifest: SnapshotManifest = serde_json::from_slice(&body[cursor..cursor + manifest_len])
-        .map_err(|e| CoreError::InvalidSnapshot(format!("manifest JSON: {e}")))?;
+    let manifest: SnapshotManifest =
+        serde_json::from_slice(&body[cursor..cursor + manifest_len])
+            .map_err(|e| CoreError::InvalidSnapshot(format!("manifest JSON: {e}")))?;
 
     Ok((room_id, yjs_state, manifest))
 }
@@ -541,7 +562,10 @@ mod tests {
         let session = sample_session(8123);
         storage.insert_session(&session).expect("insert");
 
-        let by_id = storage.load_session_by_id(&session.id).expect("query").expect("present");
+        let by_id = storage
+            .load_session_by_id(&session.id)
+            .expect("query")
+            .expect("present");
         assert_eq!(by_id.id, session.id);
         assert_eq!(by_id.room_id, session.room_id);
         assert_eq!(by_id.secret, session.secret);
@@ -587,12 +611,17 @@ mod tests {
         let session = sample_session(0);
         let dir = tempfile::tempdir().expect("tmp");
         let path = dir.path().join("tampered.peercode");
-        export_snapshot(&path, &session.room_id, &[1u8; 16], &SnapshotManifest {
-            name: "x".into(),
-            created_at: 0,
-            peers: vec![],
-            files: vec![],
-        })
+        export_snapshot(
+            &path,
+            &session.room_id,
+            &[1u8; 16],
+            &SnapshotManifest {
+                name: "x".into(),
+                created_at: 0,
+                peers: vec![],
+                files: vec![],
+            },
+        )
         .expect("export");
         // Tampering with one byte of the state.
         let mut bytes = std::fs::read(&path).unwrap();

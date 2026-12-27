@@ -147,8 +147,8 @@ pub enum DataMessage {
 /// Computes the authentication token:
 /// `HMAC-SHA256(room_secret, guest_nonce || timestamp)`.
 pub fn make_token(secret: &[u8; 32], nonce: &[u8; 16], timestamp_ms: u64) -> [u8; 32] {
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(secret)
-        .expect("HMAC accepts any key length");
+    let mut mac =
+        <Hmac<Sha256> as Mac>::new_from_slice(secret).expect("HMAC accepts any key length");
     let mut data = Vec::with_capacity(16 + 8);
     data.extend_from_slice(nonce);
     data.extend_from_slice(&timestamp_ms.to_be_bytes());
@@ -244,8 +244,7 @@ impl FullInvitePayload {
         let code = code.trim().to_uppercase();
         if !code.starts_with("PC-") {
             return Err(CoreError::InvalidInviteCode(
-                "must start with PC- (use the full code, not the short code)"
-                    .into(),
+                "must start with PC- (use the full code, not the short code)".into(),
             ));
         }
         let alnum: String = code.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
@@ -285,15 +284,18 @@ impl FullInvitePayload {
                 _ => {}
             }
         }
-        let node_id = parse_hex_32(node_hex.ok_or_else(|| {
-            CoreError::InvalidInviteCode("QR: missing field node".into())
-        })?)?;
-        let room_id = parse_hex_16(room_hex.ok_or_else(|| {
-            CoreError::InvalidInviteCode("QR: missing field room".into())
-        })?)?;
-        let secret = parse_hex_32(secret_hex.ok_or_else(|| {
-            CoreError::InvalidInviteCode("QR: missing field secret".into())
-        })?)?;
+        let node_id = parse_hex_32(
+            node_hex
+                .ok_or_else(|| CoreError::InvalidInviteCode("QR: missing field node".into()))?,
+        )?;
+        let room_id = parse_hex_16(
+            room_hex
+                .ok_or_else(|| CoreError::InvalidInviteCode("QR: missing field room".into()))?,
+        )?;
+        let secret = parse_hex_32(
+            secret_hex
+                .ok_or_else(|| CoreError::InvalidInviteCode("QR: missing field secret".into()))?,
+        )?;
         Ok((
             Self {
                 node_id,
@@ -472,7 +474,10 @@ mod tests {
     #[test]
     fn alphabet_excludes_io01() {
         for c in BASE32_ALPHABET {
-            assert!(!matches!(c, b'I' | b'O' | b'0' | b'1'), "forbidden character: {c}");
+            assert!(
+                !matches!(c, b'I' | b'O' | b'0' | b'1'),
+                "forbidden character: {c}"
+            );
         }
         assert_eq!(BASE32_ALPHABET.len(), 32);
     }
@@ -487,7 +492,12 @@ mod tests {
         };
         let code = payload.to_invite_code();
         assert!(code.starts_with("PC-"));
-        assert!(!code.contains('I') && !code.contains('O') && !code.contains('0') && !code.contains('1'));
+        assert!(
+            !code.contains('I')
+                && !code.contains('O')
+                && !code.contains('0')
+                && !code.contains('1')
+        );
         let parsed = FullInvitePayload::from_invite_code(&code).expect("decoding");
         assert_eq!(parsed, payload);
     }
@@ -550,7 +560,17 @@ mod tests {
 
     #[test]
     fn varuint_roundtrip() {
-        for value in [0u64, 1, 127, 128, 300, 16383, 16384, u32::MAX as u64, u64::MAX] {
+        for value in [
+            0u64,
+            1,
+            127,
+            128,
+            300,
+            16383,
+            16384,
+            u32::MAX as u64,
+            u64::MAX,
+        ] {
             let mut buf = Vec::new();
             sync::write_var_uint(&mut buf, value);
             let (parsed, n) = sync::read_var_uint(&buf).expect("read");

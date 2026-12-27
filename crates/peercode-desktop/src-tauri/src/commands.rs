@@ -27,9 +27,7 @@ use peercode_core::protocol::{
 };
 use peercode_core::session::{Session, SessionInfo, SessionManager};
 use peercode_core::storage::{ChatMessage, SnapshotManifest, Storage};
-use peercode_core::{
-    AWARENESS_TIMEOUT_SECS, ORIGIN_LOCAL_UI, ORIGIN_NETWORK, PROTOCOL_VERSION,
-};
+use peercode_core::{AWARENESS_TIMEOUT_SECS, ORIGIN_LOCAL_UI, ORIGIN_NETWORK, PROTOCOL_VERSION};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::vscode_server::{ServerInfo, VSCodeServer};
@@ -93,7 +91,16 @@ pub async fn create_session(
         .create_session(&name, port, node_id, now_ms())
         .map_err(err)?;
     let info = SessionInfo::from(&session);
-    attach_network(state, app, network, &session.id, &session.room_id, true, vec![]).await?;
+    attach_network(
+        state,
+        app,
+        network,
+        &session.id,
+        &session.room_id,
+        true,
+        vec![],
+    )
+    .await?;
     Ok(info)
 }
 
@@ -114,7 +121,10 @@ pub async fn join_session(
     let (payload, qr_ip) = if trimmed.starts_with("peercode://") {
         FullInvitePayload::from_qr_url(&trimmed).map_err(err)?
     } else {
-        (FullInvitePayload::from_invite_code(&trimmed).map_err(err)?, None)
+        (
+            FullInvitePayload::from_invite_code(&trimmed).map_err(err)?,
+            None,
+        )
     };
     let network = get_or_create_network(&state).await?;
     let display = state.display_name.lock().unwrap().clone();
@@ -179,10 +189,7 @@ pub async fn join_by_ip(
         .or_else(|| found.first())
         .cloned()
         .ok_or_else(|| format!("no PeerCode session found on the LAN ({ip}:{port})"))?;
-    let direct_ip: std::net::IpAddr = matched
-        .ip
-        .parse()
-        .map_err(|e| format!("invalid IP: {e}"))?;
+    let direct_ip: std::net::IpAddr = matched.ip.parse().map_err(|e| format!("invalid IP: {e}"))?;
 
     // Auth: full code provided > session already known for this room_id.
     let payload = match code.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
@@ -261,7 +268,10 @@ pub async fn restore_session(
             .load_session_by_id(&sessionId)
             .map_err(err)?
             .ok_or_else(|| "session not found".to_string())?;
-        let stored_state = storage.get_project_state(&sessionId).map_err(err)?.flatten();
+        let stored_state = storage
+            .get_project_state(&sessionId)
+            .map_err(err)?
+            .flatten();
         let stored_root = storage
             .list_projects()
             .map_err(err)?
@@ -289,8 +299,8 @@ pub async fn restore_session(
         .filter(|p| std::path::Path::new(p).is_dir())
         .unwrap_or_else(|| state.rooms_dir.join(&sessionId));
     std::fs::create_dir_all(&root).map_err(err)?;
-    let mut bridge = CrdtBridge::open_project(std::path::Path::new(&root), now_ms())
-        .map_err(err)?;
+    let mut bridge =
+        CrdtBridge::open_project(std::path::Path::new(&root), now_ms()).map_err(err)?;
     if let Some(st) = stored_state.as_deref() {
         bridge.project().apply_update(st).map_err(err)?;
     }
@@ -303,9 +313,9 @@ pub async fn restore_session(
     let room_id = s.room_id;
     // Bootstrap: the host for a guest (spec §5.3).
     let bootstrap: Vec<iroh::EndpointId> = match s.host_node_id {
-        Some(h) if !is_host && h != node_id => vec![
-            iroh::EndpointId::from_bytes(&h).map_err(|e| format!("invalid NodeId: {e}"))?,
-        ],
+        Some(h) if !is_host && h != node_id => {
+            vec![iroh::EndpointId::from_bytes(&h).map_err(|e| format!("invalid NodeId: {e}"))?]
+        }
         _ => vec![],
     };
     attach_network(state, app, network, &s.id, &room_id, is_host, bootstrap).await?;
@@ -340,7 +350,9 @@ pub async fn leave_session(sessionId: String, state: State<'_, AppState>) -> Res
 
 /// Lists recent sessions (UI extension, spec §8.1).
 #[tauri::command]
-pub async fn list_sessions(state: State<'_, AppState>) -> Result<Vec<(String, String, u64)>, String> {
+pub async fn list_sessions(
+    state: State<'_, AppState>,
+) -> Result<Vec<(String, String, u64)>, String> {
     state
         .sessions
         .lock()
@@ -407,9 +419,16 @@ pub async fn send_chat(
         .storage()
         .insert_chat_message(&msg)
         .map_err(err)?;
-    let bundle = state.network.lock().unwrap().as_ref().map(|b| (b.node.clone(), b.sender.clone()));
+    let bundle = state
+        .network
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|b| (b.node.clone(), b.sender.clone()));
     if let Some((node, sender)) = bundle {
-        node.broadcast(&sender, &DataMessage::Chat(payload)).await.map_err(err)?;
+        node.broadcast(&sender, &DataMessage::Chat(payload))
+            .await
+            .map_err(err)?;
     }
     let _ = app.emit("chat-message", serde_json::json!({ "message": msg }));
     Ok(())
@@ -443,8 +462,8 @@ pub async fn open_project(
     path: String,
     state: State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
-    let mut bridge = CrdtBridge::open_project(std::path::Path::new(&path), now_ms())
-        .map_err(err)?;
+    let mut bridge =
+        CrdtBridge::open_project(std::path::Path::new(&path), now_ms()).map_err(err)?;
     bridge.start_watcher().map_err(err)?;
     let files = bridge.project().list_files();
     let full_state = bridge.project().full_state();
@@ -454,7 +473,14 @@ pub async fn open_project(
         .lock()
         .unwrap()
         .storage()
-        .upsert_project(&sessionId, &sessionId, "project open", &path, &full_state, now_ms())
+        .upsert_project(
+            &sessionId,
+            &sessionId,
+            "project open",
+            &path,
+            &full_state,
+            now_ms(),
+        )
         .map_err(err)?;
     Ok(serde_json::json!({
         "project_id": sessionId,
@@ -490,7 +516,9 @@ pub async fn rename_file(
     let new_name = sanitize_name(&newName)?;
     let mut guard = state.bridge.lock().unwrap();
     let bridge = guard.as_mut().ok_or("no project open")?;
-    bridge.rename_file_disk(&fileId, &new_name, now_ms()).map_err(err)
+    bridge
+        .rename_file_disk(&fileId, &new_name, now_ms())
+        .map_err(err)
 }
 
 /// Deletes a file: CRDT + disk.
@@ -509,7 +537,10 @@ pub async fn delete_file(
 /// Full Yjs snapshot from the backend (to be applied in the frontend Y.Doc
 /// after a join or a restore, origin 'remote').
 #[tauri::command]
-pub async fn get_room_state(sessionId: String, state: State<'_, AppState>) -> Result<Vec<u8>, String> {
+pub async fn get_room_state(
+    sessionId: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<u8>, String> {
     let _ = &sessionId;
     let guard = state.bridge.lock().unwrap();
     Ok(guard
@@ -547,7 +578,12 @@ pub async fn apply_awareness_update(
 ) -> Result<(), String> {
     let _ = sessionId;
     let node_id = local_node_id(&state);
-    let bundle = state.network.lock().unwrap().as_ref().map(|b| (b.node.clone(), b.sender.clone()));
+    let bundle = state
+        .network
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|b| (b.node.clone(), b.sender.clone()));
     if let Some((node, sender)) = bundle {
         node.broadcast(
             &sender,
@@ -582,7 +618,10 @@ pub async fn kick_peer(
         .kick_peer(&sessionId, node_id, host_node, now_ms())
         .map_err(err)?;
     let info = SessionInfo::from(&session);
-    let _ = app.emit("session-updated", serde_json::json!({ "info": info.clone() }));
+    let _ = app.emit(
+        "session-updated",
+        serde_json::json!({ "info": info.clone() }),
+    );
     Ok(info)
 }
 
@@ -618,7 +657,12 @@ pub async fn export_session(
             .lock()
             .unwrap()
             .get_session(&sessionId)
-            .map(|s| (s.room_id, s.peers.values().map(|p| p.display_name.clone()).collect()))
+            .map(|s| {
+                (
+                    s.room_id,
+                    s.peers.values().map(|p| p.display_name.clone()).collect(),
+                )
+            })
             .map_err(err)?;
         (room.0, yjs_state, files, room.1)
     };
@@ -668,7 +712,16 @@ pub async fn import_session(
     ensure_room_bridge(&state, &session.id)?;
     apply_room_state(&state, &yjs_state)?;
     let info = SessionInfo::from(&session);
-    attach_network(state, app, network, &session.id, &session.room_id, true, vec![]).await?;
+    attach_network(
+        state,
+        app,
+        network,
+        &session.id,
+        &session.room_id,
+        true,
+        vec![],
+    )
+    .await?;
     Ok(info)
 }
 
@@ -687,7 +740,10 @@ async fn get_or_create_network(state: &State<'_, AppState>) -> Result<Arc<PeerNe
     if let Some(bundle) = state.network.lock().unwrap().as_ref() {
         return Ok(bundle.node.clone());
     }
-    PeerNetwork::new(None, false).await.map_err(err).map(Arc::new)
+    PeerNetwork::new(None, false)
+        .await
+        .map_err(err)
+        .map(Arc::new)
 }
 
 /// Resolves the host's direct address: QR IP if provided, otherwise mDNS
@@ -703,9 +759,7 @@ async fn resolve_host_direct(
     let found = discovery::resolve_host_by_node(&node_hex, 2500).map_err(err)?;
     match found {
         Some((ip, port)) => {
-            let ip = ip
-                .parse()
-                .map_err(|e| format!("invalid mDNS IP: {e}"))?;
+            let ip = ip.parse().map_err(|e| format!("invalid mDNS IP: {e}"))?;
             Ok(Some((ip, port)))
         }
         None if payload.port > 0 => {
@@ -774,12 +828,10 @@ async fn attach_network(
         let sessions_hs = state.sessions.clone();
         let bridge_hs = state.bridge.clone();
         let net = network.clone();
-        let hello_handler = std::sync::Arc::new(
-            move |hello: Hello| {
-                let mut sessions = sessions_hs.lock().unwrap();
-                host_validate_hello(&mut *sessions, &bridge_hs, hello)
-            },
-        );
+        let hello_handler = std::sync::Arc::new(move |hello: Hello| {
+            let mut sessions = sessions_hs.lock().unwrap();
+            host_validate_hello(&mut *sessions, &bridge_hs, hello)
+        });
         tasks.push(tokio::spawn(async move {
             net.run_accept_loop(hello_handler).await;
         }));
@@ -787,8 +839,12 @@ async fn attach_network(
 
     // mDNS publication for the host (spec §5.1): TXT {room, node, …}.
     let mdns_daemon = if is_host {
-        match discovery::register(&room_hex, "peercode-host", network.bound_port().max(1), &node_hex)
-        {
+        match discovery::register(
+            &room_hex,
+            "peercode-host",
+            network.bound_port().max(1),
+            &node_hex,
+        ) {
             Ok(daemon) => Some(daemon),
             Err(e) => {
                 tracing::warn!("mDNS unavailable: {e}");

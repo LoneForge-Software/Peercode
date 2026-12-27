@@ -74,6 +74,6 @@ pub const FILES_MAP: &str = "files";
 
 /// Palette of 12 predefined peer colors (spec §8.2).
 pub const PEER_COLORS: [&str; 12] = [
-    "#3b82f6", "#10b981", "#f59e0b", "#8b5cf6", "#ef4444", "#14b8a6",
-    "#f97316", "#ec4899", "#22c55e", "#6366f1", "#eab308", "#06b6d4",
+    "#3b82f6", "#10b981", "#f59e0b", "#8b5cf6", "#ef4444", "#14b8a6", "#f97316", "#ec4899",
+    "#22c55e", "#6366f1", "#eab308", "#06b6d4",
 ];

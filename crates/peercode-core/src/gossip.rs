@@ -151,8 +151,8 @@ impl PeerNetwork {
     /// Broadcasts a data message via a `GossipSender` (obtained through
     /// `GossipTopic::split`).
     pub async fn broadcast(&self, sender: &GossipSender, msg: &DataMessage) -> Result<()> {
-        let bytes = postcard::to_allocvec(msg)
-            .map_err(|e| CoreError::Network(format!("encode: {e}")))?;
+        let bytes =
+            postcard::to_allocvec(msg).map_err(|e| CoreError::Network(format!("encode: {e}")))?;
         sender
             .broadcast(Bytes::from(bytes))
             .await
@@ -201,11 +201,7 @@ impl PeerNetwork {
     /// Guest side: dials the host by `EndpointAddr`, opens a bidirectional
     /// stream, sends the signed `Hello` and waits for the `Welcome` (or the
     /// rejection).
-    pub async fn guest_handshake(
-        &self,
-        host_addr: EndpointAddr,
-        hello: Hello,
-    ) -> Result<Welcome> {
+    pub async fn guest_handshake(&self, host_addr: EndpointAddr, hello: Hello) -> Result<Welcome> {
         let conn = self
             .endpoint
             .connect(host_addr, ALPN)
@@ -283,8 +279,8 @@ async fn serve_handshake(
         Ok(welcome) => HandshakeMessage::Welcome(welcome),
         Err(reason) => HandshakeMessage::Reject(reason),
     };
-    let bytes = postcard::to_allocvec(&reply)
-        .map_err(|e| CoreError::Network(format!("encode: {e}")))?;
+    let bytes =
+        postcard::to_allocvec(&reply).map_err(|e| CoreError::Network(format!("encode: {e}")))?;
     write_frame(&mut send, &bytes).await?;
     let _ = send.finish();
     Ok(())

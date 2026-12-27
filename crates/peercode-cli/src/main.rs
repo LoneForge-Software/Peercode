@@ -22,7 +22,7 @@ use peercode_core::discovery;
 use peercode_core::gossip::PeerNetwork;
 use peercode_core::protocol::{DataMessage, Hello, PeerInfo, RejectReason, Welcome};
 use peercode_core::session::{SessionManager, Topology};
-use peercode_core::storage::{Storage, SnapshotManifest};
+use peercode_core::storage::{SnapshotManifest, Storage};
 use peercode_core::{ORIGIN_NETWORK, PROTOCOL_VERSION};
 
 /// CLI arguments.
@@ -82,8 +82,7 @@ fn load_or_create_secret(data_dir: &std::path::Path) -> Result<iroh::SecretKey> 
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
     let args = Args::parse();
@@ -163,12 +162,10 @@ async fn main() -> Result<()> {
     let sessions_handshake = sessions_hs.clone();
     let bridge_handshake = bridge.clone();
     let net_handshake = network.clone();
-    let hello_handler = std::sync::Arc::new(
-        move |hello: Hello| {
-            let mut sessions = sessions_handshake.lock().unwrap();
-            validate_hello(&mut *sessions, &bridge_handshake, hello)
-        },
-    );
+    let hello_handler = std::sync::Arc::new(move |hello: Hello| {
+        let mut sessions = sessions_handshake.lock().unwrap();
+        validate_hello(&mut *sessions, &bridge_handshake, hello)
+    });
     tokio::spawn(async move {
         net_handshake.run_accept_loop(hello_handler).await;
     });
@@ -176,8 +173,7 @@ async fn main() -> Result<()> {
     // 6b. mDNS publication (spec §5.1): TXT {room, node, host_name, version}.
     let room_hex = hex(&room_id);
     let node_hex = peercode_core::protocol::hex(&node_id_bytes);
-    let mdns = match discovery::register(&room_hex, "peercode-host", bound_port.max(1), &node_hex)
-    {
+    let mdns = match discovery::register(&room_hex, "peercode-host", bound_port.max(1), &node_hex) {
         Ok(daemon) => Some(daemon),
         Err(e) => {
             tracing::warn!("mDNS unavailable: {e}");
@@ -287,7 +283,10 @@ async fn main() -> Result<()> {
 
         // Fallback hub election (spec §9.2): the smallest NodeId.
         if let Ok(s) = sessions_hs.lock() {
-            let topology = s.active_session().map(|s| s.topology()).unwrap_or(Topology::Mesh);
+            let topology = s
+                .active_session()
+                .map(|s| s.topology())
+                .unwrap_or(Topology::Mesh);
             if topology != displayed_topology {
                 displayed_topology = topology;
                 match topology {

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, Result};
 use crate::protocol::{
-    FullInvitePayload, NodeIdBytes, PeerInfo, hex, new_room_id, new_room_secret,
+    hex, new_room_id, new_room_secret, FullInvitePayload, NodeIdBytes, PeerInfo,
 };
 use crate::storage::Storage;
 use crate::{MAX_MESH_PEERS, PEER_COLORS};
@@ -278,7 +278,12 @@ impl SessionManager {
     }
 
     /// Last sign of life of a peer (awareness heartbeat, spec §5.4).
-    pub fn touch_peer(&mut self, session_id: &str, node_id: NodeIdBytes, now_ms: u64) -> Result<()> {
+    pub fn touch_peer(
+        &mut self,
+        session_id: &str,
+        node_id: NodeIdBytes,
+        now_ms: u64,
+    ) -> Result<()> {
         if let Some(peer) = self.get_session_mut(session_id)?.peers.get_mut(&node_id) {
             peer.last_seen_at = now_ms;
         }
@@ -369,10 +374,16 @@ mod tests {
             let peer = mgr
                 .register_peer(&s.id, node(10 + i), &format!("peer{i}"), 0)
                 .expect("peer");
-            assert!(colors.insert(peer.color.clone()), "duplicate color: {}", peer.color);
+            assert!(
+                colors.insert(peer.color.clone()),
+                "duplicate color: {}",
+                peer.color
+            );
         }
         // Beyond 12: fall back to the first color.
-        let extra = mgr.register_peer(&s.id, node(99), "extra", 0).expect("peer");
+        let extra = mgr
+            .register_peer(&s.id, node(99), "extra", 0)
+            .expect("peer");
         assert_eq!(extra.color, crate::PEER_COLORS[0]);
     }
 
@@ -395,10 +406,13 @@ mod tests {
     #[test]
     fn kick_peer_rotates_secret_and_code() {
         let mut mgr = manager();
-        let s = mgr.create_session("test", 7777, node(1), 0).expect("session");
+        let s = mgr
+            .create_session("test", 7777, node(1), 0)
+            .expect("session");
         let old_secret = s.secret;
         let old_code = s.invite_code.clone();
-        mgr.register_peer(&s.id, node(2), "intruder", 0).expect("peer");
+        mgr.register_peer(&s.id, node(2), "intruder", 0)
+            .expect("peer");
         let after = mgr.kick_peer(&s.id, node(2), node(1), 0).expect("kick");
         assert_ne!(after.secret, old_secret, "secret must rotate");
         assert_ne!(after.invite_code, old_code, "invite code regenerated");
@@ -413,7 +427,9 @@ mod tests {
     #[test]
     fn join_session_decodes_full_code() {
         let mut mgr = manager();
-        let s = mgr.create_session("host", 9000, node(1), 0).expect("session");
+        let s = mgr
+            .create_session("host", 9000, node(1), 0)
+            .expect("session");
         let mut guest = manager();
         let joined = guest
             .join_session(&s.invite_code, "guest", 0)
@@ -429,7 +445,8 @@ mod tests {
     fn touch_and_purge_peers() {
         let mut mgr = manager();
         let s = mgr.create_session("test", 0, node(1), 0).expect("session");
-        mgr.register_peer(&s.id, node(2), "alice", 100).expect("peer");
+        mgr.register_peer(&s.id, node(2), "alice", 100)
+            .expect("peer");
         mgr.touch_peer(&s.id, node(2), 500).expect("touch");
         assert_eq!(mgr.list_peers(&s.id).unwrap()[0].last_seen_at, 500);
         assert!(mgr.remove_peer(&s.id, node(2)).unwrap());
