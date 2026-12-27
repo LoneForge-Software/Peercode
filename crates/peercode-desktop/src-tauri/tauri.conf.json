@@ -4,9 +4,9 @@
   "version": "1.0.0",
   "identifier": "software.loneforge.peercode",
   "build": {
-    "beforeDevCommand": "npm --prefix crates/peercode-desktop/frontend run dev",
+    "beforeDevCommand": "npm --prefix frontend run dev",
     "devUrl": "http://localhost:5173",
-    "beforeBuildCommand": "npm --prefix crates/peercode-desktop/frontend run build",
+    "beforeBuildCommand": "npm --prefix frontend run build",
     "frontendDist": "../frontend/dist"
   },
   "app": {
