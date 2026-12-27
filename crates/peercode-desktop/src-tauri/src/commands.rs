@@ -25,8 +25,8 @@ use peercode_core::gossip::PeerNetwork;
 use peercode_core::protocol::{
     ChatPayload, DataMessage, FullInvitePayload, Hello, PeerInfo, RejectReason, Welcome,
 };
-use peercode_core::session::{Session, SessionInfo, SessionManager};
-use peercode_core::storage::{ChatMessage, SnapshotManifest, Storage};
+use peercode_core::session::{SessionInfo, SessionManager};
+use peercode_core::storage::{ChatMessage, SnapshotManifest};
 use peercode_core::{AWARENESS_TIMEOUT_SECS, ORIGIN_LOCAL_UI, ORIGIN_NETWORK, PROTOCOL_VERSION};
 use tauri::{AppHandle, Emitter, State};
 
@@ -92,7 +92,7 @@ pub async fn create_session(
         .map_err(err)?;
     let info = SessionInfo::from(&session);
     attach_network(
-        state,
+        &state,
         app,
         network,
         &session.id,
@@ -138,12 +138,16 @@ pub async fn join_session(
 
     // Resolve the host's direct address: QR IP, otherwise mDNS.
     let direct = resolve_host_direct(&payload, qr_ip).await?;
-    let host_id = payload.node_id;
+    let host_node_id = payload.node_id;
+    let host_id = iroh::EndpointId::from_bytes(&host_node_id).map_err(err)?;
 
     // Real handshake (spec §5.2).
     let hello = network.make_hello(session.room_id, &session.secret, &display);
     let welcome = network
-        .guest_handshake(PeerNetwork::host_addr(host_id, direct).map_err(err)?, hello)
+        .guest_handshake(
+            PeerNetwork::host_addr(host_node_id, direct).map_err(err)?,
+            hello,
+        )
         .await
         .map_err(err)?;
     tracing::info!(
@@ -154,7 +158,7 @@ pub async fn join_session(
 
     // Join the gossip topic with the host as bootstrap (spec §5.3).
     attach_network(
-        state,
+        &state,
         app,
         network,
         &session.id,
@@ -226,11 +230,12 @@ pub async fn join_by_ip(
         .map_err(err)?;
     let info = SessionInfo::from(&session);
 
-    let host_id = payload.node_id;
+    let host_node_id = payload.node_id;
+    let host_id = iroh::EndpointId::from_bytes(&host_node_id).map_err(err)?;
     let hello = network.make_hello(session.room_id, &session.secret, &display);
     let welcome = network
         .guest_handshake(
-            PeerNetwork::host_addr(host_id, Some((direct_ip, matched.port))).map_err(err)?,
+            PeerNetwork::host_addr(host_node_id, Some((direct_ip, matched.port))).map_err(err)?,
             hello,
         )
         .await
@@ -238,7 +243,7 @@ pub async fn join_by_ip(
     tracing::info!("join_by_ip: handshake succeeded with {}", matched.host_name);
 
     attach_network(
-        state,
+        &state,
         app,
         network,
         &session.id,
@@ -268,10 +273,7 @@ pub async fn restore_session(
             .load_session_by_id(&sessionId)
             .map_err(err)?
             .ok_or_else(|| "session not found".to_string())?;
-        let stored_state = storage
-            .get_project_state(&sessionId)
-            .map_err(err)?
-            .flatten();
+        let stored_state = storage.get_project_state(&sessionId).map_err(err)?;
         let stored_root = storage
             .list_projects()
             .map_err(err)?
@@ -297,6 +299,7 @@ pub async fn restore_session(
     // Bridge: local project if it still exists, otherwise room mirror.
     let root = stored_root
         .filter(|p| std::path::Path::new(p).is_dir())
+        .map(PathBuf::from)
         .unwrap_or_else(|| state.rooms_dir.join(&sessionId));
     std::fs::create_dir_all(&root).map_err(err)?;
     let mut bridge =
@@ -318,7 +321,7 @@ pub async fn restore_session(
         }
         _ => vec![],
     };
-    attach_network(state, app, network, &s.id, &room_id, is_host, bootstrap).await?;
+    attach_network(&state, app, network, &s.id, &room_id, is_host, bootstrap).await?;
 
     let info = SessionInfo::from(&s);
     Ok(serde_json::json!({
@@ -713,7 +716,7 @@ pub async fn import_session(
     apply_room_state(&state, &yjs_state)?;
     let info = SessionInfo::from(&session);
     attach_network(
-        state,
+        &state,
         app,
         network,
         &session.id,
@@ -805,7 +808,7 @@ fn apply_room_state(state: &State<'_, AppState>, yjs_state: &[u8]) -> Result<(),
 /// Attaches the network to the session: host handshake, gossip + bridge
 /// loop, mDNS publication. Stores the bundle in the state.
 async fn attach_network(
-    state: State<'_, AppState>,
+    state: &State<'_, AppState>,
     app: AppHandle,
     network: Arc<PeerNetwork>,
     session_id: &str,
@@ -860,6 +863,7 @@ async fn attach_network(
     let sessions_loop = state.sessions.clone();
     let seen_loop = seen.clone();
     let net_loop = network.clone();
+    let sender_loop = sender.clone();
     let sid = session_id.to_string();
     tasks.push(tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_millis(100));
@@ -898,7 +902,15 @@ async fn attach_network(
                         }
                     };
                     for update in updates {
-                        forward_update(&net_loop, &sender, &seen_loop, update, &app, &sid).await;
+                        forward_update(
+                            &net_loop,
+                            &sender_loop,
+                            &seen_loop,
+                            update,
+                            &app,
+                            &sid,
+                        )
+                        .await;
                     }
                 }
             }
@@ -928,8 +940,8 @@ async fn forward_update(
     session_id: &str,
 ) {
     let hash = hash_bytes(&update);
-    let mut seen_guard = seen.lock().unwrap();
-    if !seen_guard.insert(hash) {
+    let is_new = seen.lock().unwrap().insert(hash);
+    if !is_new {
         return; // already broadcast
     }
     let _ = app.emit(

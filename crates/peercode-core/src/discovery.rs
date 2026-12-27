@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
+use serde::Serialize;
 
 use crate::error::{CoreError, Result};
 use crate::PROTOCOL_VERSION;
@@ -17,7 +18,7 @@ use crate::PROTOCOL_VERSION;
 pub const MDNS_SERVICE_TYPE: &str = "_peercode._udp.local.";
 
 /// A session discovered on the LAN.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct DiscoveredSession {
     /// room_id in hexadecimal (TXT `room`).
     pub room_id: String,
