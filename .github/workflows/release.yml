@@ -1,0 +1,166 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  create-release:
+    name: Create draft release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create or reuse draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release create "${GITHUB_REF_NAME}" \
+              --title "PeerCode ${GITHUB_REF_NAME}" \
+              --generate-notes \
+              --draft \
+              --verify-tag
+          fi
+
+  desktop:
+    name: Desktop (${{ matrix.name }})
+    needs: create-release
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x64
+            os: ubuntu-22.04
+          - name: Windows x64
+            os: windows-latest
+          - name: macOS Intel
+            os: macos-13
+          - name: macOS ARM64
+            os: macos-14
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: crates/peercode-desktop/frontend/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Set release version
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          sed -i '0,/^version = "1\.0\.0"/s//version = "'"${version}"'"/' Cargo.toml
+          node - <<'NODE'
+          const fs = require("fs");
+          const version = process.env.GITHUB_REF_NAME.replace(/^v/, "");
+
+          for (const file of [
+            "crates/peercode-desktop/src-tauri/tauri.conf.json",
+            "crates/peercode-desktop/frontend/package.json",
+          ]) {
+            const data = JSON.parse(fs.readFileSync(file, "utf8"));
+            data.version = version;
+            fs.writeFileSync(file, JSON.stringify(data, null, 2) + "\n");
+          }
+
+          const lockFile = "crates/peercode-desktop/frontend/package-lock.json";
+          const lock = JSON.parse(fs.readFileSync(lockFile, "utf8"));
+          lock.version = version;
+          if (lock.packages && lock.packages[""]) lock.packages[""].version = version;
+          fs.writeFileSync(lockFile, JSON.stringify(lock, null, 2) + "\n");
+          NODE
+
+      - name: Install Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev \
+            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - name: Build and upload desktop bundles
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          projectPath: crates/peercode-desktop/src-tauri
+          tagName: ${{ github.ref_name }}
+          releaseName: PeerCode ${{ github.ref_name }}
+          releaseDraft: true
+          prerelease: false
+
+  cli:
+    name: CLI (${{ matrix.name }})
+    needs: create-release
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x64
+            os: ubuntu-latest
+            archive: peercode-linux-x86_64.tar.gz
+            binary: peercode
+          - name: Windows x64
+            os: windows-latest
+            archive: peercode-windows-x86_64.zip
+            binary: peercode.exe
+          - name: macOS Intel
+            os: macos-13
+            archive: peercode-macos-x86_64.tar.gz
+            binary: peercode
+          - name: macOS ARM64
+            os: macos-14
+            archive: peercode-macos-aarch64.tar.gz
+            binary: peercode
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Set release version
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          sed -i '0,/^version = "1\.0\.0"/s//version = "'"${version}"'"/' Cargo.toml
+
+      - name: Build CLI
+        run: cargo build --release -p peercode-cli
+
+      - name: Archive CLI (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: tar -C target/release -czf "${{ matrix.archive }}" "${{ matrix.binary }}"
+
+      - name: Archive CLI (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path target/release/peercode.exe -DestinationPath "${{ matrix.archive }}"
+
+      - name: Upload CLI archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: gh release upload "${GITHUB_REF_NAME}" "${{ matrix.archive }}" --clobber
+
+  publish:
+    name: Publish release
+    needs:
+      - desktop
+      - cli
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "${GITHUB_REF_NAME}" --draft=false
