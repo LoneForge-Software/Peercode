@@ -37,6 +37,7 @@
   let joinIp = $state('');
   let joinPort = $state('58080');
   let discovered: DiscoveredSession[] = $state([]);
+  let scanError = $state('');
   let scanning = $state(false);
   let busy = $state(false);
   let createError = $state('');
@@ -178,7 +179,7 @@
     }
     busy = true;
     try {
-      const info = await joinByIp(joinIp.trim(), port);
+      const info = await joinByIp(joinIp.trim(), port, joinCode.trim() || undefined);
       enterSession(info);
       await prepareRoomState(info);
       setSessionId(info.id);
@@ -192,10 +193,11 @@
 
   async function handleScan(): Promise<void> {
     scanning = true;
+    scanError = '';
     try {
       discovered = await discoverSessions(3000);
     } catch (err) {
-      console.warn('[home] LAN scan failed', err);
+      scanError = 'LAN scan failed: ' + readableError(err);
       discovered = [];
     } finally {
       scanning = false;
@@ -204,14 +206,24 @@
 
   async function joinDiscovered(target: DiscoveredSession): Promise<void> {
     joinIpError = '';
+    busy = true;
     try {
-      const info = await joinByIp(target.ip, target.port);
+      const info = await joinByIp(target.ip, target.port, joinCode.trim() || undefined);
       enterSession(info);
       await prepareRoomState(info);
       setSessionId(info.id);
       screen.set('session');
     } catch (err) {
-      joinIpError = 'Failed to join ' + target.host_name + ': ' + readableError(err);
+      const message = readableError(err);
+      if (message.includes('authentication required')) {
+        joinIp = target.ip;
+        joinPort = String(target.port);
+        joinIpError = `Found ${target.host_name} at ${target.ip}:${target.port}. Paste its full invite code above, then click Join. LAN discovery does not reveal the session secret.`;
+      } else {
+        joinIpError = 'Failed to join ' + target.host_name + ': ' + message;
+      }
+    } finally {
+      busy = false;
     }
   }
 
@@ -325,7 +337,7 @@
   <!-- Join by code -->
   <section class="card">
     <h2>Join by code</h2>
-    <p class="muted">Accepts the long full code (PC-XXXX-…) or the short code (PC-XXXX-XXXX).</p>
+    <p class="muted">Paste the full invite code or a peercode:// QR link. The short display code cannot join.</p>
     <div class="form-row">
       <div class="field">
         <label for="join-code">Invite code</label>
@@ -333,7 +345,7 @@
           id="join-code"
           type="text"
           class={joinCodeError ? 'input-error' : ''}
-          placeholder="PC-XXXX-XXXX or full code"
+          placeholder="PC-… full invite code"
           bind:value={joinCode}
           onkeydown={(e) => e.key === 'Enter' && handleJoinByCode()}
         />
@@ -343,9 +355,7 @@
       </div>
       <button class="primary" disabled={busy} onclick={() => handleJoinByCode()}>Join</button>
     </div>
-    <p class="faint" style="margin-top: 8px">
-      If the short code fails, use the full code, the QR (host session screen), or the LAN scan.
-    </p>
+    <p class="faint" style="margin-top: 8px">LAN discovery finds hosts, but joining still requires the full invite code or a previously saved invitation.</p>
   </section>
 
   <!-- Join by IP -->
@@ -383,6 +393,9 @@
         {scanning ? 'Scanning…' : 'Start scan'}
       </button>
     </div>
+    {#if scanError}
+      <p class="error-text" style="margin-top: 8px">{scanError}</p>
+    {/if}
     {#if discovered.length > 0}
       <div class="list" style="margin-top: 12px">
         {#each discovered as d (d.room_id + ':' + d.port)}

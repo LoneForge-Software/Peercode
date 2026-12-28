@@ -190,7 +190,9 @@ impl PeerNetwork {
                             let _ = gossip.handle_connection(conn).await;
                         }
                         alpn if alpn == ALPN => {
-                            let _ = serve_handshake(conn, on_hello.as_ref()).await;
+                            if let Err(error) = serve_handshake(conn, on_hello.as_ref()).await {
+                                tracing::warn!("incoming PeerCode handshake failed: {error}");
+                            }
                         }
                         _ => {}
                     }
@@ -216,6 +218,7 @@ impl PeerNetwork {
             .map_err(|e| CoreError::Network(format!("encode: {e}")))?;
         write_frame(&mut send, &hello_bytes).await?;
         let reply = read_frame(&mut recv).await?;
+        conn.close(0u32.into(), b"handshake complete");
         match postcard::from_bytes::<HandshakeMessage>(&reply)
             .map_err(|e| CoreError::Network(format!("decode: {e}")))?
         {
@@ -284,6 +287,7 @@ async fn serve_handshake(
         postcard::to_allocvec(&reply).map_err(|e| CoreError::Network(format!("encode: {e}")))?;
     write_frame(&mut send, &bytes).await?;
     let _ = send.finish();
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), conn.closed()).await;
     Ok(())
 }
 
@@ -367,5 +371,40 @@ mod tests {
         assert_eq!(connection.alpn(), ALPN);
         connection.close(0u32.into(), b"test complete");
         accepting.await.expect("accept task");
+    }
+
+    #[tokio::test]
+    async fn peers_complete_the_application_handshake() {
+        let host = std::sync::Arc::new(PeerNetwork::new(None, false).await.expect("host"));
+        let guest = PeerNetwork::new(None, false).await.expect("guest");
+        let accepting_host = host.clone();
+        let accept_task = tokio::spawn(async move {
+            accepting_host
+                .run_accept_loop(std::sync::Arc::new(|_| {
+                    Ok(Welcome {
+                        room_state: vec![1, 2, 3],
+                        peers: Vec::new(),
+                        host_name: "host".into(),
+                        protocol_version: PROTOCOL_VERSION,
+                    })
+                }))
+                .await;
+        });
+
+        let room_id = [7u8; 16];
+        let secret = [9u8; 32];
+        let hello = guest.make_hello(room_id, &secret, "guest");
+        let welcome = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            guest.guest_handshake(host.own_addr(), hello),
+        )
+        .await
+        .expect("handshake timed out")
+        .expect("host should return Welcome");
+
+        assert_eq!(welcome.room_state, vec![1, 2, 3]);
+        assert_eq!(welcome.host_name, "host");
+        host.shutdown().await;
+        accept_task.await.expect("accept task");
     }
 }

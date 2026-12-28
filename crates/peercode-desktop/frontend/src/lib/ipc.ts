@@ -82,8 +82,8 @@ export function joinSession(code: string, displayName: string): Promise<SessionI
   return invoke('join_session', { code, displayName });
 }
 
-export function joinByIp(ip: string, port: number): Promise<SessionInfo> {
-  return invoke('join_by_ip', { ip, port });
+export function joinByIp(ip: string, port: number, code?: string): Promise<SessionInfo> {
+  return invoke('join_by_ip', { ip, port, code });
 }
 
 export function leaveSession(sessionId: string): Promise<void> {

@@ -127,6 +127,14 @@ pub struct SessionInfo {
     pub topology: Topology,
 }
 
+/// Summary returned for a saved session in the recent-session list.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecentSession {
+    pub id: String,
+    pub name: String,
+    pub last_active_at: u64,
+}
+
 impl From<&Session> for SessionInfo {
     fn from(s: &Session) -> Self {
         Self {

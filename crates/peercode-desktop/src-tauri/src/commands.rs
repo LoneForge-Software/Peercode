@@ -190,7 +190,6 @@ pub async fn join_by_ip(
     let matched = found
         .iter()
         .find(|s| s.ip == ip && (port == 0 || s.port == port))
-        .or_else(|| found.first())
         .cloned()
         .ok_or_else(|| format!("no PeerCode session found on the LAN ({ip}:{port})"))?;
     let direct_ip: std::net::IpAddr = matched.ip.parse().map_err(|e| format!("invalid IP: {e}"))?;
@@ -218,6 +217,12 @@ pub async fn join_by_ip(
             })?
         }
     };
+    if payload.room_id != parse_hex_room(&matched.room_id)?
+        || payload.node_id
+            != peercode_core::protocol::parse_hex_32(matched.node_id.clone()).map_err(err)?
+    {
+        return Err("the invitation does not match the selected LAN session".into());
+    }
 
     let network = get_or_create_network(&state).await?;
     let display = state.display_name.lock().unwrap().clone();
@@ -355,7 +360,7 @@ pub async fn leave_session(sessionId: String, state: State<'_, AppState>) -> Res
 #[tauri::command]
 pub async fn list_sessions(
     state: State<'_, AppState>,
-) -> Result<Vec<(String, String, u64)>, String> {
+) -> Result<Vec<peercode_core::session::RecentSession>, String> {
     state
         .sessions
         .lock()

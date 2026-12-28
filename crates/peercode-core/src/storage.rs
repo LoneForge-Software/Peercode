@@ -137,17 +137,17 @@ impl Storage {
         Ok(())
     }
 
-    pub fn list_sessions(&self) -> Result<Vec<(String, String, u64)>> {
+    pub fn list_sessions(&self) -> Result<Vec<crate::session::RecentSession>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, name, last_active_at FROM sessions ORDER BY last_active_at DESC",
         )?;
         let rows = stmt
             .query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, i64>(2)? as u64,
-                ))
+                Ok(crate::session::RecentSession {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    last_active_at: row.get::<_, i64>(2)? as u64,
+                })
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         Ok(rows)
@@ -582,6 +582,20 @@ mod tests {
 
         let absent = storage.load_session_by_id("unknown").expect("query");
         assert!(absent.is_none());
+    }
+
+    #[test]
+    fn recent_sessions_serialize_as_frontend_objects() {
+        let storage = store();
+        let session = sample_session(4242);
+        storage.insert_session(&session).expect("insert session");
+
+        let listed = storage.list_sessions().expect("list sessions");
+        assert_eq!(listed.len(), 1);
+        let json = serde_json::to_value(&listed[0]).expect("serialize recent session");
+        assert_eq!(json["id"], session.id);
+        assert_eq!(json["name"], session.name);
+        assert!(json.get("last_active_at").is_some());
     }
 
     #[test]
