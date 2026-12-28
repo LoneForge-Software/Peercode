@@ -212,7 +212,7 @@ impl FullInvitePayload {
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         if bytes.len() != Self::BYTES {
             return Err(CoreError::InvalidInviteCode(format!(
-                "expected length {} bytes, got {}",
+                "expected the full invite code payload ({} bytes; short display codes cannot be used to join), got {}",
                 Self::BYTES,
                 bytes.len()
             )));
@@ -511,7 +511,10 @@ mod tests {
             room_secret: [9u8; 32],
         };
         let short = payload.to_display_code();
-        assert!(FullInvitePayload::from_invite_code(&short).is_err());
+        let error = FullInvitePayload::from_invite_code(&short).unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("short display codes cannot be used to join"));
     }
 
     #[test]

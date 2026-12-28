@@ -62,6 +62,7 @@ impl PeerNetwork {
             Endpoint::builder(presets::Minimal)
         };
         let endpoint = builder
+            .alpns(vec![ALPN.to_vec(), iroh_gossip::ALPN.to_vec()])
             .secret_key(secret_key.clone())
             .bind()
             .await
@@ -336,3 +337,35 @@ fn rand_bytes() -> [u8; 16] {
 
 /// Convenience re-export: Yjs sync protocol accessible from this module.
 pub use crate::protocol::sync as yjs_sync;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn peers_negotiate_the_application_alpn() {
+        let host = PeerNetwork::new(None, false).await.expect("host endpoint");
+        let guest = PeerNetwork::new(None, false).await.expect("guest endpoint");
+        let host_endpoint = host.endpoint().clone();
+        let accepting = tokio::spawn(async move {
+            host_endpoint
+                .accept()
+                .await
+                .expect("incoming connection")
+                .await
+                .expect("ALPN handshake")
+        });
+
+        let connection = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            guest.endpoint().connect(host.own_addr(), ALPN),
+        )
+        .await
+        .expect("connection timed out")
+        .expect("application ALPN should be accepted");
+
+        assert_eq!(connection.alpn(), ALPN);
+        connection.close(0u32.into(), b"test complete");
+        accepting.await.expect("accept task");
+    }
+}

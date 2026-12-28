@@ -124,8 +124,8 @@
   }
 
   /**
-   * Accepts the FULL invite code (long, PC-XXXX-…) or the short code.
-   * Tolerates inputs without dashes (pc12345678) for the short code only.
+   * Joining requires the full invite code; the short code is display-only.
+   * Normalizes input punctuation; the backend validates the full invite code.
    */
   function normalizeCode(raw: string): string {
     const trimmed = raw.trim().toUpperCase().replace(/\s+/g, '');
@@ -142,7 +142,7 @@
     joinCodeError = '';
     const code = normalizeCode(joinCode);
     if (!code) {
-      joinCodeError = 'Please enter an invite code (full code or PC-XXXX-XXXX).';
+      joinCodeError = 'Please enter the full invite code (the long PC-… code). The short display code cannot be used to join.';
       return;
     }
     busy = true;
