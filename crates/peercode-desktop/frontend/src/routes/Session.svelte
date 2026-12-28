@@ -104,11 +104,11 @@
   // --- QR code --------------------------------------------------------------
   async function renderQr(session: SessionInfo): Promise<void> {
     try {
-      const ip = await resolveHostIp();
-      // If the room secret is known, it serves as the invite token.
-      const token = session.room_secret_hex ? session.room_secret_hex : '';
-      const payload = `peercode://join?ip=${encodeURIComponent(ip)}&port=${session.port}${token ? `&token=${encodeURIComponent(token)}` : ''}`;
-      qrDataUrl = await QRCode.toDataURL(payload, {
+      if (!session.invite_qr_url) {
+        qrDataUrl = '';
+        return;
+      }
+      qrDataUrl = await QRCode.toDataURL(session.invite_qr_url, {
         margin: 1,
         width: 280,
         color: { dark: '#121417', light: '#ffffff' },
@@ -117,28 +117,6 @@
       console.warn('[session] QR rendering failed', err);
       qrDataUrl = '';
     }
-  }
-
-  /**
-   * Resolves the IP to encode in the QR: get_server_info() gives the invite
-   * server URL; the host is extracted if it is an IPv4, otherwise local fallback.
-   */
-  async function resolveHostIp(): Promise<string> {
-    try {
-      const { getServerInfo } = await import('../lib/ipc');
-      const server = await getServerInfo();
-      try {
-        const host = new URL(server.server_url).hostname;
-        if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
-          return host;
-        }
-      } catch {
-        // Unusable URL: fallback below.
-      }
-    } catch {
-      // get_server_info unavailable: fallback below.
-    }
-    return '127.0.0.1';
   }
 
   // --- Actions --------------------------------------------------------------

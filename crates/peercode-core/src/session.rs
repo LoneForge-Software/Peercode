@@ -117,6 +117,8 @@ pub struct SessionInfo {
     pub is_host: bool,
     /// Full invite code (connectable payload).
     pub invite_code: String,
+    /// QR URL containing the same connectable payload.
+    pub invite_qr_url: Option<String>,
     /// Short display: `PC-XXXX-XXXX`.
     pub invite_display: String,
     /// Full room_secret in hexadecimal (shared via QR only).
@@ -134,6 +136,9 @@ impl From<&Session> for SessionInfo {
             node_id_hex: s.host_node_id.map(|n| hex(&n)).unwrap_or_default(),
             is_host: s.is_host,
             invite_code: s.invite_code.clone(),
+            invite_qr_url: s
+                .host_node_id
+                .map(|host_node_id| s.full_invite(host_node_id).to_qr_url(None)),
             invite_display: s.invite_display.clone(),
             room_secret_hex: hex(&s.secret),
             port: s.port,
@@ -439,6 +444,22 @@ mod tests {
         assert_eq!(joined.port, 9000);
         assert_eq!(joined.host_node_id, Some(node(1)));
         assert!(!joined.is_host);
+    }
+
+    #[test]
+    fn session_info_qr_is_a_connectable_invite() {
+        let mut mgr = manager();
+        let session = mgr
+            .create_session("host", 9000, node(1), 0)
+            .expect("session");
+
+        let info = SessionInfo::from(&session);
+        let (invite, ip) =
+            FullInvitePayload::from_qr_url(info.invite_qr_url.as_deref().expect("QR URL"))
+                .expect("valid QR invite");
+
+        assert_eq!(invite, session.full_invite(node(1)));
+        assert_eq!(ip, None);
     }
 
     #[test]

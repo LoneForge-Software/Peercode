@@ -31,6 +31,7 @@ export interface FileEntry {
 export type QueuedKind = 'yjs' | 'awareness';
 
 interface QueuedUpdate {
+  session_id: string;
   kind: QueuedKind;
   update: number[];
 }
@@ -43,11 +44,13 @@ const offlineQueue: QueuedUpdate[] = [];
 
 /**
  * PERSISTENT offline queue: saved to localStorage on every add / flush and
- * reloaded at startup (key 'peercode.offlineQueue').
+ * reloaded at startup (key 'peercode.offlineQueue'); each item is scoped
+ * to its originating session so it cannot be replayed into another room.
  */
 const OFFLINE_QUEUE_KEY = 'peercode.offlineQueue';
 /** Maximum size of the persistent queue (protection against a full localStorage). */
 const OFFLINE_QUEUE_MAX = 200;
+let flushingOfflineQueue = false;
 
 function persistOfflineQueue(): void {
   if (typeof localStorage === 'undefined') return;
@@ -69,12 +72,17 @@ function loadPersistedOfflineQueue(): void {
       const q = item as Partial<QueuedUpdate> | null;
       if (
         q &&
+        typeof q.session_id === 'string' &&
+        q.session_id.length > 0 &&
         (q.kind === 'yjs' || q.kind === 'awareness') &&
         Array.isArray(q.update) &&
-        q.update.every((b) => typeof b === 'number')
+        q.update.every((b) => Number.isInteger(b) && b >= 0 && b <= 255)
       ) {
-        offlineQueue.push({ kind: q.kind, update: q.update });
+        offlineQueue.push({ session_id: q.session_id, kind: q.kind, update: q.update });
       }
+    }
+    if (offlineQueue.length > OFFLINE_QUEUE_MAX) {
+      offlineQueue.splice(0, offlineQueue.length - OFFLINE_QUEUE_MAX);
     }
     if (offlineQueue.length > 0) {
       console.info(`[yjs] ${offlineQueue.length} offline update(s) reloaded`);
@@ -135,8 +143,16 @@ function notifyQueueLength(): void {
 }
 
 /** Adds an update to the offline queue (and persists it to localStorage). */
-export function enqueueOfflineUpdate(kind: QueuedKind, update: number[]): void {
-  offlineQueue.push({ kind, update });
+export function enqueueOfflineUpdate(
+  kind: QueuedKind,
+  update: number[],
+  targetSessionId: string | null = sessionId
+): void {
+  if (targetSessionId === null) {
+    console.warn('[offline] update not queued because it has no originating session');
+    return;
+  }
+  offlineQueue.push({ session_id: targetSessionId, kind, update });
   // Size protection: drop the oldest updates.
   if (offlineQueue.length > OFFLINE_QUEUE_MAX) {
     offlineQueue.splice(0, offlineQueue.length - OFFLINE_QUEUE_MAX);
@@ -158,18 +174,19 @@ function isOffline(): boolean {
  * Returns true when the send succeeded.
  */
 async function sendYjsUpdate(update: Uint8Array): Promise<boolean> {
+  const targetSessionId = sessionId;
   const arr = Array.from(update);
-  if (sessionId === null || isOffline()) {
-    enqueueOfflineUpdate('yjs', arr);
+  if (targetSessionId === null || isOffline()) {
+    enqueueOfflineUpdate('yjs', arr, targetSessionId);
     return false;
   }
   try {
-    await ipcApplyYjsUpdate(sessionId, arr);
+    await ipcApplyYjsUpdate(targetSessionId, arr);
     return true;
   } catch (err) {
     // Network failure: queue the update instead of losing it.
     console.warn('[yjs] send failed, update queued offline', err);
-    enqueueOfflineUpdate('yjs', arr);
+    enqueueOfflineUpdate('yjs', arr, targetSessionId);
     return false;
   }
 }
@@ -421,36 +438,43 @@ export function importProjectFiles(pairs: Array<[string, string]>): void {
  * head of the queue to preserve the edit order.
  */
 export async function flushOfflineQueue(): Promise<void> {
-  if (sessionId === null || offlineQueue.length === 0) return;
+  const activeSessionId = sessionId;
+  if (activeSessionId === null || offlineQueue.length === 0 || flushingOfflineQueue) return;
+  flushingOfflineQueue = true;
   const remaining: QueuedUpdate[] = [];
-  while (offlineQueue.length > 0) {
-    const item = offlineQueue.shift()!;
-    try {
-      if (item.kind === 'yjs') {
-        if (sessionId === null || isOffline()) {
+  const pending = offlineQueue.splice(0);
+  try {
+    for (let index = 0; index < pending.length; index++) {
+      const item = pending[index]!;
+      if (item.session_id !== activeSessionId) {
+        remaining.push(item);
+        continue;
+      }
+      try {
+        if (sessionId !== activeSessionId || isOffline()) {
           remaining.push(item);
-          break; // still offline: no point insisting
-        }
-        await ipcApplyYjsUpdate(sessionId, item.update);
-      } else {
-        // Awareness updates are sent by awareness.ts through its own wrapper.
-        const { ipcApplyAwareness } = await import('./awareness');
-        if (sessionId === null || isOffline()) {
-          remaining.push(item);
+          remaining.push(...pending.slice(index + 1));
           break;
         }
-        await ipcApplyAwareness(sessionId, item.update);
+        if (item.kind === 'yjs') {
+          await ipcApplyYjsUpdate(activeSessionId, item.update);
+        } else {
+          const { ipcApplyAwareness } = await import('./awareness');
+          await ipcApplyAwareness(activeSessionId, item.update);
+        }
+      } catch (err) {
+        console.warn('[offline] flush failed, update kept', err);
+        remaining.push(item, ...pending.slice(index + 1));
+        break;
       }
-    } catch (err) {
-      console.warn('[offline] flush failed, update kept', err);
-      remaining.push(item);
-      break;
     }
+  } finally {
+    // Failed and other-session updates remain ahead of newly queued updates.
+    offlineQueue.unshift(...remaining);
+    persistOfflineQueue();
+    notifyQueueLength();
+    flushingOfflineQueue = false;
   }
-  // Puts the failures back at the head of the queue (order preserved).
-  offlineQueue.unshift(...remaining);
-  persistOfflineQueue();
-  notifyQueueLength();
 }
 
 // Automatic re-flush when the connection comes back.

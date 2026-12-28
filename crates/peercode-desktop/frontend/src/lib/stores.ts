@@ -14,6 +14,7 @@ export interface SessionInfo {
   room_id: string;
   is_host: boolean;
   invite_code: string;
+  invite_qr_url: string | null;
   invite_display: string;
   room_secret_hex: string;
   port: number;

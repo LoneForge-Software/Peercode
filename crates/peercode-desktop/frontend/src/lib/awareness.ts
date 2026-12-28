@@ -59,7 +59,7 @@ function broadcastLocalUpdate(): void {
       await ipcApplyAwarenessUpdate(sessionId, arr);
     } catch (err) {
       console.warn('[awareness] send failed, update queued offline', err);
-      enqueueOfflineUpdate('awareness', arr);
+      enqueueOfflineUpdate('awareness', arr, sessionId);
     }
   })();
 }
